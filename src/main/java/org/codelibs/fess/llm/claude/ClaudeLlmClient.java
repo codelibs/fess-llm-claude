@@ -471,7 +471,7 @@ public class ClaudeLlmClient extends AbstractLlmClient {
                     if (response.getEntity() == null) {
                         throw new LlmException("Empty response from Claude API", LlmException.ERROR_INVALID_RESPONSE);
                     }
-                    readStream(response.getEntity().getContent(), callback, startTime);
+                    readStream(httpRequest, response.getEntity().getContent(), callback, startTime);
                     return null;
                 }
             }, callback);
@@ -492,7 +492,8 @@ public class ClaudeLlmClient extends AbstractLlmClient {
      * or a stream that ends before {@code message_stop} raises an {@link LlmException}. A data line that
      * is not valid JSON is skipped with a warning.
      */
-    private void readStream(final java.io.InputStream in, final LlmStreamCallback callback, final long startTime) throws IOException {
+    private void readStream(final HttpPost httpRequest, final java.io.InputStream in, final LlmStreamCallback callback,
+            final long startTime) throws IOException {
         int chunkCount = 0;
         int eventCount = 0;
         long firstChunkMs = 0;
@@ -503,61 +504,69 @@ public class ClaudeLlmClient extends AbstractLlmClient {
         final UsageTotals usage = new UsageTotals();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             String line;
-            while (!stopped && (line = reader.readLine()) != null) {
-                if (!line.startsWith(SSE_DATA_PREFIX)) {
-                    continue; // "event:" lines, SSE comments and blank separators
-                }
-                final String data = line.substring(SSE_DATA_PREFIX.length()).trim();
-                if (data.isEmpty()) {
-                    continue;
-                }
-                final JsonNode event;
-                try {
-                    event = objectMapper.readTree(data);
-                } catch (final JacksonException e) {
-                    logger.warn("[LLM:CLAUDE] Failed to parse streaming event. data={}", truncateForLog(data));
-                    continue;
-                }
-                eventCount++;
-                switch (event.path("type").asText("")) {
-                case "message_start": {
-                    final JsonNode message = event.path("message");
-                    messageId = message.path("id").asText(messageId);
-                    model = message.path("model").asText(model);
-                    usage.merge(message.path("usage"));
-                    break;
-                }
-                case "content_block_delta": {
-                    final JsonNode delta = event.path("delta");
-                    if ("text_delta".equals(delta.path("type").asText()) && delta.hasNonNull("text")) {
-                        final String text = delta.get("text").asText();
-                        if (!text.isEmpty()) {
-                            if (chunkCount == 0) {
-                                firstChunkMs = System.currentTimeMillis() - startTime;
-                            }
-                            chunkCount++;
-                            callback.onChunk(text, false);
-                        }
+            try {
+                while (!stopped && (line = reader.readLine()) != null) {
+                    if (!line.startsWith(SSE_DATA_PREFIX)) {
+                        continue; // "event:" lines, SSE comments and blank separators
                     }
-                    break;
+                    final String data = line.substring(SSE_DATA_PREFIX.length()).trim();
+                    if (data.isEmpty()) {
+                        continue;
+                    }
+                    final JsonNode event;
+                    try {
+                        event = objectMapper.readTree(data);
+                    } catch (final JacksonException e) {
+                        logger.warn("[LLM:CLAUDE] Failed to parse streaming event. data={}", truncateForLog(data));
+                        continue;
+                    }
+                    eventCount++;
+                    switch (event.path("type").asText("")) {
+                    case "message_start": {
+                        final JsonNode message = event.path("message");
+                        messageId = message.path("id").asText(messageId);
+                        model = message.path("model").asText(model);
+                        usage.merge(message.path("usage"));
+                        break;
+                    }
+                    case "content_block_delta": {
+                        final JsonNode delta = event.path("delta");
+                        if ("text_delta".equals(delta.path("type").asText()) && delta.hasNonNull("text")) {
+                            final String text = delta.get("text").asText();
+                            if (!text.isEmpty()) {
+                                if (chunkCount == 0) {
+                                    firstChunkMs = System.currentTimeMillis() - startTime;
+                                }
+                                chunkCount++;
+                                callback.onChunk(text, false);
+                            }
+                        }
+                        break;
+                    }
+                    case "message_delta":
+                        stopReason = event.path("delta").path("stop_reason").asText(stopReason);
+                        usage.merge(event.path("usage"));
+                        break;
+                    case "message_stop":
+                        stopped = true;
+                        break;
+                    case "error": {
+                        final JsonNode error = event.path("error");
+                        final String type = error.path("type").asText(null);
+                        logger.warn("[LLM:CLAUDE] Stream error event. id={}, type={}, message={}", messageId, type,
+                                truncateForLog(error.path("message").asText("")));
+                        throw new LlmException("Claude API stream error: " + type, errorCodeForType(type));
+                    }
+                    default:
+                        break; // ping, content_block_start/stop, thinking and tool deltas
+                    }
                 }
-                case "message_delta":
-                    stopReason = event.path("delta").path("stop_reason").asText(stopReason);
-                    usage.merge(event.path("usage"));
-                    break;
-                case "message_stop":
-                    stopped = true;
-                    break;
-                case "error": {
-                    final JsonNode error = event.path("error");
-                    final String type = error.path("type").asText(null);
-                    logger.warn("[LLM:CLAUDE] Stream error event. id={}, type={}, message={}", messageId, type,
-                            truncateForLog(error.path("message").asText("")));
-                    throw new LlmException("Claude API stream error: " + type, errorCodeForType(type));
-                }
-                default:
-                    break; // ping, content_block_start/stop, thinking and tool deltas
-                }
+            } catch (final IOException | RuntimeException e) {
+                // Closing the reader would otherwise read the rest of the answer to its end (HttpCore drains an
+                // unfinished entity to reuse the connection), keeping this thread and its concurrency permit busy
+                // on an answer nobody will read.
+                httpRequest.cancel();
+                throw e;
             }
         }
         if (!stopped) {
@@ -761,9 +770,11 @@ public class ClaudeLlmClient extends AbstractLlmClient {
     /**
      * Gets the {@code thinking.type} sent with every request. Newer Claude models think by default and
      * the thinking tokens count against {@code max_tokens}, which would starve the small per-step
-     * budgets of the RAG prompts, so the default is {@code disabled}. Use {@code between_tools} for a
-     * model that rejects {@code disabled}, {@code adaptive} to let the model think, or an empty value to
-     * send no {@code thinking} field.
+     * budgets of the RAG prompts, so the default is {@code disabled}, which {@code claude-haiku-5-5}
+     * accepts. Anthropic's model documentation lists {@code between_tools} as the way to turn thinking
+     * off on {@code claude-sonnet-5-5} only, and no way to turn it off on {@code claude-opus-5-5} or
+     * {@code claude-fable-5-2}: for those use {@code adaptive}, or an empty value to send no
+     * {@code thinking} field.
      *
      * @return the thinking type, or blank to omit the field.
      */

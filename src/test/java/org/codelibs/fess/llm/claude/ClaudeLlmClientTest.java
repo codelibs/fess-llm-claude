@@ -456,6 +456,40 @@ public class ClaudeLlmClientTest extends UnitFessTestCase {
     }
 
     @Test
+    public void test_streamChat_callerAbortDoesNotDrainRemainingStream() throws Exception {
+        // When the callback gives up (e.g. the browser closed the SSE connection), the rest of the answer
+        // must not be read to its end: that holds the concurrency permit and the HTTP connection until the
+        // API finishes generating an answer nobody will read.
+        final List<String> events = new ArrayList<>();
+        events.add(MESSAGE_START);
+        for (int i = 0; i < 200; i++) {
+            events.add(delta("chunk" + i));
+        }
+        events.add(MESSAGE_DELTA);
+        events.add(MESSAGE_STOP);
+        // ~40 KB at 512 bytes per 100 ms: reading it to the end takes several seconds.
+        mockServer.enqueue(sse(events.toArray(new String[0])).throttleBody(512, 100, TimeUnit.MILLISECONDS));
+        setupClientForMockServer();
+        final Recorder cb = new Recorder() {
+            @Override
+            public void onChunk(final String chunk, final boolean done) {
+                throw new IllegalStateException("client disconnected");
+            }
+        };
+
+        final long start = System.currentTimeMillis();
+        try {
+            client.streamChat(userRequest(), cb);
+            fail("expected the callback failure to surface");
+        } catch (final LlmException e) {
+            // the callback's failure is reported to the caller as a transport error
+        }
+        final long elapsed = System.currentTimeMillis() - start;
+        assertTrue(elapsed < 2500, "streamChat kept reading the abandoned stream for " + elapsed + "ms");
+        assertEquals(1, mockServer.getRequestCount());
+    }
+
+    @Test
     public void test_streamChat_errorEvent_overloaded() throws Exception {
         mockServer.enqueue(sse(MESSAGE_START, delta("part"),
                 event("error", "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}")));

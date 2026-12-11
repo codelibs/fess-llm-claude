@@ -15,6 +15,7 @@
  */
 package org.codelibs.fess.llm.claude;
 
+import org.codelibs.fess.llm.LlmChatRequest;
 import org.codelibs.fess.unit.UnitFessTestCase;
 import org.junit.jupiter.api.Test;
 
@@ -67,6 +68,35 @@ public class ClaudeLlmClientConfigTest extends UnitFessTestCase {
             assertEquals("2099-01-01", client.getAnthropicVersion());
             assertEquals(777, client.getDefaultMaxTokens());
             assertEquals("between_tools", client.getThinkingType());
+        } finally {
+            for (final String[] kv : planted) {
+                System.clearProperty("fess.config.rag.llm.claude." + kv[0]);
+            }
+        }
+    }
+
+    @Test
+    public void test_summaryPromptType_defaults() {
+        // Fess core's POST /api/v2/search/summary asks LlmClientManager#streamChatWithUsage for the
+        // "summary" prompt type, which reaches applyPromptTypeParams.
+        final ClaudeLlmClient client = new ClaudeLlmClient();
+        final LlmChatRequest request = new LlmChatRequest();
+        client.applyPromptTypeParams(request, "summary");
+        assertEquals(4096, request.getMaxTokens());
+        assertNull(request.getTemperature(), "no default temperature");
+    }
+
+    @Test
+    public void test_summaryPromptType_configuredValues() {
+        final String[][] planted = { { "summary.max.tokens", "1500" }, { "summary.temperature", "0.3" } };
+        for (final String[] kv : planted) {
+            System.setProperty("fess.config.rag.llm.claude." + kv[0], kv[1]);
+        }
+        try {
+            final LlmChatRequest request = new LlmChatRequest();
+            new ClaudeLlmClient().applyPromptTypeParams(request, "summary");
+            assertEquals(1500, request.getMaxTokens());
+            assertTrue(Math.abs(request.getTemperature() - 0.3) < 1e-9);
         } finally {
             for (final String[] kv : planted) {
                 System.clearProperty("fess.config.rag.llm.claude." + kv[0]);
