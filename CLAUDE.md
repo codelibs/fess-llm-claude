@@ -34,6 +34,15 @@ CLAUDE.md "Cross-repo Build Tips"; do it from a throwaway worktree, not by editi
 - Retry (`executeWithRetry`) covers 429/500/502/503/504/529 before the body starts, honouring `Retry-After`.
 - No default `temperature` is sent and `thinking.type` defaults to `disabled`: the current Claude models reject
   non-default sampling values, and thinking tokens would consume the small per-step `max_tokens` budgets.
+  `disabled` suits the default model `claude-haiku-5-5`. Per Anthropic's model documentation `claude-sonnet-5-5`
+  needs `between_tools` instead, and `claude-opus-5-5` / `claude-fable-5-2` cannot turn thinking off, so they need
+  `adaptive` or an empty `rag.llm.claude.thinking.type`. The type is global (not per prompt type), so it also
+  applies to the `summary` prompt type that Fess core's `POST /api/v2/search/summary` requests through
+  `LlmClientManager#streamChatWithUsage(request, "summary", maxTokensCap, callback)`; that path reaches
+  `applyPromptTypeParams`, so `rag.llm.claude.summary.max.tokens` / `.temperature` and the `4096` default apply,
+  and core caps the result at `rag.summary.max.tokens`. A stream that stops early (the callback throws, or an
+  `error` event arrives) cancels the HTTP request before the reader is closed, because HttpCore would otherwise
+  drain the rest of the answer.
 - All `rag.llm.claude.*` keys go through `getOrDefault` (`fess_config.properties`); `rag.llm.name` is a
   `conf/system.properties` key read by `getLlmType()`.
 - `src/main/resources/fess_llm++.xml` wires the `claudeLlmClient` component and all injectable prompts.

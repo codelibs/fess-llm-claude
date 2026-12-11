@@ -13,7 +13,7 @@ This plugin provides Anthropic Claude integration for Fess's RAG (Retrieval-Augm
 
 ## Installation
 
-1. Build or download the plugin JAR (`fess-llm-claude-<version>.jar`)
+1. Build the plugin JAR (`mvn package`, producing `fess-llm-claude-<version>.jar`)
 2. Place it in your Fess plugin directory
 3. Restart Fess
 
@@ -39,9 +39,9 @@ This plugin reads two kinds of properties from two independent Fess configuratio
 | `rag.chat.enabled` | `false` | Enable the RAG chat feature |
 | `rag.llm.claude.api.key` | - | Anthropic API key (required). Sent as the `x-api-key` header. |
 | `rag.llm.claude.api.url` | `https://api.anthropic.com` | API base URL. `/v1/messages` is appended. |
-| `rag.llm.claude.model` | `claude-haiku-5-5` | Model id, e.g. `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` |
+| `rag.llm.claude.model` | `claude-haiku-5-5` | Model id, e.g. `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-2` |
 | `rag.llm.claude.timeout` | `120000` | HTTP request timeout in milliseconds |
-| `rag.llm.claude.anthropic.version` | `2023-06-01` | Value of the `anthropic-version` request header |
+| `rag.llm.claude.anthropic.version` | `2023-06-01` | Value of the `anthropic-version` request header. With `2026-10-21` or later the API rejects `temperature` on every model, so do not set `<promptType>.temperature` then. |
 | `rag.llm.claude.max.tokens` | `4096` | `max_tokens` used when a request carries none (the Messages API requires it) |
 | `rag.llm.claude.thinking.type` | `disabled` | `thinking.type` sent with every request: `disabled`, `adaptive`, `between_tools`, or empty to send no `thinking` field. See [Thinking](#thinking). |
 | `rag.llm.claude.retry.max` | `3` | Maximum HTTP attempts per call (the initial attempt plus retries) on `429`, `500`, `502`, `503`, `504` and `529` |
@@ -66,7 +66,20 @@ This plugin reads two kinds of properties from two independent Fess configuratio
 
 ### Thinking
 
-Recent Claude models think by default, and thinking tokens count against `max_tokens`. The RAG steps use small `max_tokens` budgets, so this plugin sends `thinking: {"type": "disabled"}` by default, which the default model `claude-haiku-5-5` accepts. Some models reject `disabled` (for example `claude-sonnet-5-5` answers HTTP 400): set `rag.llm.claude.thinking.type=between_tools` for them, or empty to send no `thinking` field. With `adaptive`, raise the `<promptType>.max.tokens` values so the answer is not cut off; thinking content is never forwarded to the user.
+Recent Claude models think by default, and thinking tokens count against `max_tokens`. The RAG steps use small `max_tokens` budgets, so this plugin sends `thinking: {"type": "disabled"}` by default, which the default model `claude-haiku-5-5` accepts (the plugin sends no `effort`, so Haiku 5.5 runs at its default effort). Per Anthropic's model documentation, other current models reject `disabled` with HTTP 400, so set `rag.llm.claude.thinking.type` for them:
+
+| Model | `rag.llm.claude.thinking.type` |
+|-------|--------------------------------|
+| `claude-haiku-5-5` | `disabled` (the default) |
+| `claude-sonnet-5-5` | `between_tools` (turns thinking off; accepted only at effort `high` or below, and the plugin sends no `effort`, so the model default applies) |
+| `claude-opus-5-5` | `adaptive`, or empty to send no `thinking` field (thinking cannot be turned off) |
+| `claude-fable-5-2` | `adaptive`, or empty to send no `thinking` field (thinking is always on) |
+
+The table follows the Anthropic documentation; it has not been checked against the live API by this plugin. With `adaptive` (or on a model that always thinks), raise the `<promptType>.max.tokens` values so the answer is not cut off; thinking content is never forwarded to the user. The type applies to every prompt type, including `summary`.
+
+### AI search summary
+
+Fess core's `POST /api/v2/search/summary` sends its request with the `summary` prompt type. This plugin gives that request `rag.llm.claude.summary.max.tokens` (default `4096`) and `rag.llm.claude.summary.temperature` (not sent unless set), plus the `thinking.type` above. Fess core then caps `max_tokens` at its `rag.summary.max.tokens` (`2048` unless changed), and thinking tokens count against that cap too, so raise it when `thinking.type` lets the model think.
 
 ### Sampling parameters
 
