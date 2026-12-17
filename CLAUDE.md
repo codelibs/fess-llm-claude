@@ -37,9 +37,9 @@ CLAUDE.md "Cross-repo Build Tips"; do it from a throwaway worktree, not by editi
   `disabled` suits the default model `claude-haiku-5-5`. Per Anthropic's model documentation `claude-sonnet-5-5`
   needs `between_tools` instead, and `claude-opus-5-5` / `claude-fable-5-2` cannot turn thinking off, so they need
   `adaptive` or an empty `rag.llm.claude.thinking.type`. The type is global (not per prompt type), so it also
-  applies to the `summary` prompt type that Fess core's `POST /api/v2/search/summary` requests through
-  `LlmClientManager#streamChatWithUsage(request, "summary", maxTokensCap, callback)`; that path reaches
-  `applyPromptTypeParams`, so `rag.llm.claude.summary.max.tokens` / `.temperature` and the `4096` default apply,
+  applies to the `searchsummary` prompt type that Fess core's `POST /api/v2/search/summary` requests through
+  `LlmClientManager#streamChatWithUsage(request, "searchsummary", maxTokensCap, callback)`; that path reaches
+  `applyPromptTypeParams`, so `rag.llm.claude.searchsummary.max.tokens` / `.temperature` and the `4096` default apply,
   and core caps the result at `rag.summary.max.tokens`. A stream that stops early (the callback throws, or an
   `error` event arrives) cancels the HTTP request before the reader is closed, because HttpCore would otherwise
   drain the rest of the answer.
