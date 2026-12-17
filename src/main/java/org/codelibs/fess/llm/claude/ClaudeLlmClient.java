@@ -847,6 +847,7 @@ public class ClaudeLlmClient extends AbstractLlmClient {
             request.setMaxTokens(2048);
             break;
         case "summary":
+        case "searchsummary":
             request.setMaxTokens(4096);
             break;
         case "answer":
