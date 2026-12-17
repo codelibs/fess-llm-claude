@@ -226,6 +226,19 @@ public class ClaudeLlmClientTest extends UnitFessTestCase {
     }
 
     @Test
+    public void test_applyPromptTypeParams_searchsummaryBuildsTheSameRequestAsSummary() throws Exception {
+        // "searchsummary" is the prompt type of Fess core's AI summary (POST /api/v2/search/summary).
+        // A global max.tokens unlike the built-in one, so that a missing default shows in the body.
+        client.defaultMaxTokens = 1000;
+        final LlmChatRequest summary = userRequest();
+        client.applyPromptTypeParams(summary, "summary");
+        final LlmChatRequest searchSummary = userRequest();
+        client.applyPromptTypeParams(searchSummary, "searchsummary");
+        assertEquals(MAPPER.writeValueAsString(client.buildRequestBody(summary, true)),
+                MAPPER.writeValueAsString(client.buildRequestBody(searchSummary, true)));
+    }
+
+    @Test
     public void test_buildRequestBody_dropsBlankMessages() throws Exception {
         final LlmChatRequest request = new LlmChatRequest().addUserMessage("q").addAssistantMessage("").addSystemMessage(" ");
         final JsonNode body = MAPPER.readTree(MAPPER.writeValueAsString(client.buildRequestBody(request, false)));
@@ -620,6 +633,7 @@ public class ClaudeLlmClientTest extends UnitFessTestCase {
         String thinkingType = "disabled";
         int timeout = 30000;
         int retryMax = 3;
+        int defaultMaxTokens = 4096;
 
         @Override
         protected String getApiKey() {
@@ -653,7 +667,7 @@ public class ClaudeLlmClientTest extends UnitFessTestCase {
 
         @Override
         protected int getDefaultMaxTokens() {
-            return 4096;
+            return defaultMaxTokens;
         }
 
         @Override

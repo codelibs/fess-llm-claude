@@ -62,7 +62,7 @@ This plugin reads two kinds of properties from two independent Fess configuratio
 | `rag.llm.claude.max.concurrent.requests` | `5` | Maximum concurrent in-flight requests (read by the base `AbstractLlmClient`) |
 | `rag.llm.claude.concurrency.wait.timeout` | `30000` | Milliseconds a request waits for a concurrency slot (read by the base `AbstractLlmClient`) |
 
-`<promptType>` is one of `intent`, `evaluation`, `unclear`, `noresults`, `docnotfound`, `direct`, `faq`, `answer`, `summary`, `queryregeneration`. Built-in `max_tokens` defaults: `evaluation` and `queryregeneration` 256; `intent`, `unclear`, `noresults` and `docnotfound` 512; `direct` and `faq` 2048; `summary` 4096; `answer` 8192.
+`<promptType>` is one of `intent`, `evaluation`, `unclear`, `noresults`, `docnotfound`, `direct`, `faq`, `answer`, `summary`, `searchsummary`, `queryregeneration`. Built-in `max_tokens` defaults: `evaluation` and `queryregeneration` 256; `intent`, `unclear`, `noresults` and `docnotfound` 512; `direct` and `faq` 2048; `summary` and `searchsummary` 4096; `answer` 8192.
 
 ### Thinking
 
@@ -75,11 +75,11 @@ Recent Claude models think by default, and thinking tokens count against `max_to
 | `claude-opus-5-5` | `adaptive`, or empty to send no `thinking` field (thinking cannot be turned off) |
 | `claude-fable-5-2` | `adaptive`, or empty to send no `thinking` field (thinking is always on) |
 
-The table follows the Anthropic documentation; it has not been checked against the live API by this plugin. With `adaptive` (or on a model that always thinks), raise the `<promptType>.max.tokens` values so the answer is not cut off; thinking content is never forwarded to the user. The type applies to every prompt type, including `summary`.
+The table follows the Anthropic documentation; it has not been checked against the live API by this plugin. With `adaptive` (or on a model that always thinks), raise the `<promptType>.max.tokens` values so the answer is not cut off; thinking content is never forwarded to the user. The type applies to every prompt type, including `summary` and `searchsummary`.
 
 ### AI search summary
 
-Fess core's `POST /api/v2/search/summary` sends its request with the `summary` prompt type. This plugin gives that request `rag.llm.claude.summary.max.tokens` (default `4096`) and `rag.llm.claude.summary.temperature` (not sent unless set), plus the `thinking.type` above. Fess core then caps `max_tokens` at its `rag.summary.max.tokens` (`2048` unless changed), and thinking tokens count against that cap too, so raise it when `thinking.type` lets the model think.
+Fess core's `POST /api/v2/search/summary` sends its request with the `searchsummary` prompt type; `summary` is the chat's document summarization. This plugin gives the AI summary request `rag.llm.claude.searchsummary.max.tokens` (default `4096`) and `rag.llm.claude.searchsummary.temperature` (not sent unless set), plus the `thinking.type` above. Fess core then caps `max_tokens` at its `rag.summary.max.tokens` (`2048` unless changed), and thinking tokens count against that cap too, so raise it when `thinking.type` lets the model think.
 
 ### Sampling parameters
 

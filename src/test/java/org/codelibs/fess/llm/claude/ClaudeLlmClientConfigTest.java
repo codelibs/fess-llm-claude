@@ -78,17 +78,21 @@ public class ClaudeLlmClientConfigTest extends UnitFessTestCase {
     @Test
     public void test_summaryPromptType_defaults() {
         // Fess core's POST /api/v2/search/summary asks LlmClientManager#streamChatWithUsage for the
-        // "summary" prompt type, which reaches applyPromptTypeParams.
+        // "searchsummary" prompt type, the chat's document summarization uses "summary"; both reach
+        // applyPromptTypeParams.
         final ClaudeLlmClient client = new ClaudeLlmClient();
-        final LlmChatRequest request = new LlmChatRequest();
-        client.applyPromptTypeParams(request, "summary");
-        assertEquals(4096, request.getMaxTokens());
-        assertNull(request.getTemperature(), "no default temperature");
+        for (final String promptType : new String[] { "summary", "searchsummary" }) {
+            final LlmChatRequest request = new LlmChatRequest();
+            client.applyPromptTypeParams(request, promptType);
+            assertEquals(4096, request.getMaxTokens());
+            assertNull(request.getTemperature(), "no default temperature");
+        }
     }
 
     @Test
     public void test_summaryPromptType_configuredValues() {
-        final String[][] planted = { { "summary.max.tokens", "1500" }, { "summary.temperature", "0.3" } };
+        final String[][] planted = { { "summary.max.tokens", "1500" }, { "summary.temperature", "0.3" },
+                { "searchsummary.max.tokens", "1200" }, { "searchsummary.temperature", "0.2" } };
         for (final String[] kv : planted) {
             System.setProperty("fess.config.rag.llm.claude." + kv[0], kv[1]);
         }
@@ -97,6 +101,11 @@ public class ClaudeLlmClientConfigTest extends UnitFessTestCase {
             new ClaudeLlmClient().applyPromptTypeParams(request, "summary");
             assertEquals(1500, request.getMaxTokens());
             assertTrue(Math.abs(request.getTemperature() - 0.3) < 1e-9);
+
+            final LlmChatRequest searchSummary = new LlmChatRequest();
+            new ClaudeLlmClient().applyPromptTypeParams(searchSummary, "searchsummary");
+            assertEquals(1200, searchSummary.getMaxTokens());
+            assertTrue(Math.abs(searchSummary.getTemperature() - 0.2) < 1e-9);
         } finally {
             for (final String[] kv : planted) {
                 System.clearProperty("fess.config.rag.llm.claude." + kv[0]);
