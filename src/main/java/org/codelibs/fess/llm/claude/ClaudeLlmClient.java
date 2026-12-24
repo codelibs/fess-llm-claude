@@ -478,7 +478,8 @@ public class ClaudeLlmClient extends AbstractLlmClient {
         } catch (final LlmException e) {
             callback.onError(e);
             throw e;
-        } catch (final Exception e) {
+        } catch (final IOException | ParseException e) {
+            // Runtime exceptions, such as the one the callback throws when the client disconnected, propagate unchanged.
             logger.warn("[LLM:CLAUDE] Failed to stream from Claude API. url={}, error={}", maskedUrl, e.getMessage());
             final LlmException llm = toTransportException("Failed to stream from Claude API", e);
             callback.onError(llm);

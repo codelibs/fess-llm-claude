@@ -483,10 +483,11 @@ public class ClaudeLlmClientTest extends UnitFessTestCase {
         // ~40 KB at 512 bytes per 100 ms: reading it to the end takes several seconds.
         mockServer.enqueue(sse(events.toArray(new String[0])).throttleBody(512, 100, TimeUnit.MILLISECONDS));
         setupClientForMockServer();
+        final IllegalStateException abort = new IllegalStateException("client disconnected");
         final Recorder cb = new Recorder() {
             @Override
             public void onChunk(final String chunk, final boolean done) {
-                throw new IllegalStateException("client disconnected");
+                throw abort;
             }
         };
 
@@ -494,12 +495,30 @@ public class ClaudeLlmClientTest extends UnitFessTestCase {
         try {
             client.streamChat(userRequest(), cb);
             fail("expected the callback failure to surface");
-        } catch (final LlmException e) {
-            // the callback's failure is reported to the caller as a transport error
+        } catch (final IllegalStateException e) {
+            // not wrapped: a cancelled request is not a connection error
+            assertSame(abort, e);
         }
         final long elapsed = System.currentTimeMillis() - start;
         assertTrue(elapsed < 2500, "streamChat kept reading the abandoned stream for " + elapsed + "ms");
         assertEquals(1, mockServer.getRequestCount());
+        assertTrue(cb.errors.isEmpty());
+    }
+
+    @Test
+    public void test_streamChat_droppedStream_connectionError() throws Exception {
+        mockServer.enqueue(sse(MESSAGE_START, delta("part"), MESSAGE_DELTA, MESSAGE_STOP)
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY));
+        setupClientForMockServer();
+        final Recorder cb = new Recorder();
+
+        try {
+            client.streamChat(userRequest(), cb);
+            fail("expected LlmException");
+        } catch (final LlmException e) {
+            assertEquals(LlmException.ERROR_CONNECTION, e.getErrorCode());
+        }
+        assertEquals(1, cb.errors.size());
     }
 
     @Test
